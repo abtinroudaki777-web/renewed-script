@@ -55,26 +55,12 @@ end
 -- =====================================================================
 local guardianImmunity = false
 local voidboundGuardianImmunity = false
-task.spawn(function()
-    if not game:IsLoaded() then game.Loaded:Wait() end
-    local eventsFolder = ReplicatedStorage:WaitForChild("Events", 5)
-    local diedEvent = eventsFolder and eventsFolder:WaitForChild("Died", 5)
-    if diedEvent and getrawmetatable and setreadonly then
-        local wrapFn = (typeof(newcclosure) == "function" and newcclosure) or function(f) return f end
-        local mt = getrawmetatable(game)
-        local oldNamecall = mt.__namecall
-        setreadonly(mt, false)
-        mt.__namecall = wrapFn(function(self, ...)
-            if self == diedEvent and getnamecallmethod() == "FireServer" then
-                local cause = select(1, ...)
-                if guardianImmunity and cause == "Guardian" then return end
-                if voidboundGuardianImmunity and cause == "ShadowGuardian" then return end
-            end
-            return oldNamecall(self, ...)
-        end)
-        setreadonly(mt, true)
-    end
-end)
+
+-- Xeno stability: do not modify the game's __namecall metatable during startup.
+-- The previous hook used getrawmetatable/setreadonly and could destabilize some
+-- executor builds. The two immunity toggles remain visible, but are inactive
+-- until a Xeno-safe implementation is available.
+warn("[Null GUI] Guardian immunity hook is disabled for Xeno compatibility.")
 
 -- =====================================================================
 -- LISTS
@@ -1379,7 +1365,15 @@ Loading:SetDescription("Script loaded successfully!"); Loading:SetCurrentStep(4)
 local Window = Library:CreateWindow({
     Title = "Java's Null Gui",
     Footer = string.format("%s | %d | %s | v1", gameName, PlaceId, JobId ~= "" and JobId or "Solo"),
-    Icon = "cat", Center = true, AutoShow = true,
+    Icon = "cat",
+    Center = true,
+    AutoShow = true,
+    -- Let the game control mouse locking; don't force the mouse free while the UI is open.
+    UnlockMouseWhileOpen = false,
+    -- Use the normal Roblox cursor instead of Obsidian's custom cursor.
+    ShowCustomCursor = false,
+    -- Use K as the GUI toggle; never use Unknown (mouse inputs can match it).
+    ToggleKeybind = Enum.KeyCode.K,
 })
 
 local Tabs = {}
@@ -1958,13 +1952,35 @@ CG:AddLabel("<font color='#FFA500'>(Ali)zeja</font> Main script, Huge inspiratio
 local DG = Tabs.Credits:AddRightGroupbox("Developers")
 DG:AddLabel("<font color='#AA55FF'>Java (.html4)</font> Main Developer")
 
+local guiVisible = true
+local mouseIconBeforeFix = UserInputService.MouseIconEnabled
+
+-- Keep the Roblox cursor visibility in sync with the game's mouse-lock state.
+-- This does not change MouseBehavior; it only hides the icon while locked.
+local mouseCursorSync = RunService.RenderStepped:Connect(function()
+    local locked = UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
+    UserInputService.MouseIconEnabled = not locked
+end)
+table.insert(scriptConnections, mouseCursorSync)
+
 local DBG = Tabs.Debug:AddLeftGroupbox("Debug Actions")
+DBG:AddButton({Text = "Hide GUI", Func = function()
+    Library:Toggle(false)
+    guiVisible = false
+end})
+DBG:AddLabel("Press K to show or hide the GUI.")
+
+-- Obsidian handles the K toggle through the Window ToggleKeybind setting above.
+
 DBG:AddButton({Text = "Log Select Attributes", Func = function() logSelectAttributes(); Library:Notify("Logged attributes.", 3) end})
 DBG:AddButton({Text = "Unload GUI", Func = function()
     if _G.NullGui_Cleanup and type(_G.NullGui_Cleanup) == "function" then pcall(_G.NullGui_Cleanup) end
     if velocityPart and velocityPart.Parent then pcall(function() velocityPart:Destroy() end) end
     if protectionFolder and protectionFolder.Parent then pcall(function() protectionFolder:Destroy() end) end
     if Library and type(Library.Unload) == "function" then pcall(function() Library:Unload() end) end
+    pcall(function()
+        UserInputService.MouseIconEnabled = mouseIconBeforeFix
+    end)
 end})
 local DIB = Tabs.Debug:AddRightGroupbox("Session State")
 local lvlLbl = DIB:AddLabel("Current Level: N/A")
