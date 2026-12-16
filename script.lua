@@ -55,12 +55,26 @@ end
 -- =====================================================================
 local guardianImmunity = false
 local voidboundGuardianImmunity = false
-
--- Xeno stability: do not modify the game's __namecall metatable during startup.
--- The previous hook used getrawmetatable/setreadonly and could destabilize some
--- executor builds. The two immunity toggles remain visible, but are inactive
--- until a Xeno-safe implementation is available.
-warn("[Null GUI] Guardian immunity hook is disabled for Xeno compatibility.")
+task.spawn(function()
+    if not game:IsLoaded() then game.Loaded:Wait() end
+    local eventsFolder = ReplicatedStorage:WaitForChild("Events", 5)
+    local diedEvent = eventsFolder and eventsFolder:WaitForChild("Died", 5)
+    if diedEvent and getrawmetatable and setreadonly then
+        local wrapFn = (typeof(newcclosure) == "function" and newcclosure) or function(f) return f end
+        local mt = getrawmetatable(game)
+        local oldNamecall = mt.__namecall
+        setreadonly(mt, false)
+        mt.__namecall = wrapFn(function(self, ...)
+            if self == diedEvent and getnamecallmethod() == "FireServer" then
+                local cause = select(1, ...)
+                if guardianImmunity and cause == "Guardian" then return end
+                if voidboundGuardianImmunity and cause == "ShadowGuardian" then return end
+            end
+            return oldNamecall(self, ...)
+        end)
+        setreadonly(mt, true)
+    end
+end)
 
 -- =====================================================================
 -- LISTS
@@ -1965,12 +1979,18 @@ table.insert(scriptConnections, mouseCursorSync)
 
 local DBG = Tabs.Debug:AddLeftGroupbox("Debug Actions")
 DBG:AddButton({Text = "Hide GUI", Func = function()
-    Library:Toggle(false)
     guiVisible = false
+    Library:Toggle(false)
 end})
-DBG:AddLabel("Press K to show or hide the GUI.")
+DBG:AddButton({Text = "Show GUI", Func = function()
+    guiVisible = true
+    Library:Toggle(true)
+end})
+DBG:AddLabel("GUI Toggle Key: K")
+DBG:AddLabel("Press K anywhere to show or hide the GUI.")
 
--- Obsidian handles the K toggle through the Window ToggleKeybind setting above.
+-- Obsidian handles K globally through Window ToggleKeybind = Enum.KeyCode.K.
+-- The Debug buttons provide manual Hide/Show controls as well.
 
 DBG:AddButton({Text = "Log Select Attributes", Func = function() logSelectAttributes(); Library:Notify("Logged attributes.", 3) end})
 DBG:AddButton({Text = "Unload GUI", Func = function()
